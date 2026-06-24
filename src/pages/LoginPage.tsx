@@ -1,102 +1,43 @@
 import { useState } from 'react';
-import { startEmployeeLogin, verifyEmployeeOtp } from '../api/auth';
 import { useAppContext } from '../context/AppContext';
-import { FormField } from '../components/FormField';
 
 export function LoginPage() {
-  const { setSession } = useAppContext();
-  const [empId, setEmpId] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const { setUser } = useAppContext();
+  const [form, setForm] = useState({ name: '', email: '', phone: '', place: '' });
 
-  async function handleStartLogin(event: React.FormEvent) {
-    event.preventDefault();
-    setLoading(true);
-    setError('');
-    setMessage('');
-
-    try {
-      const result = await startEmployeeLogin(empId, password);
-      if (!result.success) {
-        setError(result.message);
-        return;
-      }
-      setOtpSent(true);
-      setMessage(result.message);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login request failed.');
-    } finally {
-      setLoading(false);
-    }
+  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   }
 
-  async function handleVerifyOtp(event: React.FormEvent) {
-    event.preventDefault();
-    setLoading(true);
-    setError('');
-    setMessage('');
-
-    try {
-      const result = await verifyEmployeeOtp(empId, password, otp);
-      if (!result.success || !result.session) {
-        setError(result.message);
-        return;
-      }
-      setSession(result.session);
-      setMessage('Signed in successfully.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'OTP verification failed.');
-    } finally {
-      setLoading(false);
-    }
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setUser(form);
   }
 
   return (
-    <section className="card">
+    <section className="card login-card">
       <header className="card-header">
-        <h1>Employee Sign In</h1>
-        <p>Sign in with your employee ID to access token and image upload features.</p>
+        <h1>Welcome</h1>
+        <p>Enter your details to continue.</p>
       </header>
 
-      <form className="form-grid" onSubmit={otpSent ? handleVerifyOtp : handleStartLogin}>
-        <FormField
-          label="Employee ID"
-          name="emp_id"
-          value={empId}
-          onChange={setEmpId}
-          placeholder="Enter employee ID"
-          required
-        />
-        <FormField
-          label="Password"
-          name="password"
-          type="password"
-          value={password}
-          onChange={setPassword}
-          placeholder="Enter password"
-          required
-        />
+      <form className="form-grid narrow" onSubmit={handleSubmit}>
+        {(['name', 'email', 'phone', 'place'] as const).map((field) => (
+          <label className="field" key={field}>
+            <span className="field-label">{field.charAt(0).toUpperCase() + field.slice(1)} *</span>
+            <input
+              name={field}
+              type={field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'}
+              value={form[field]}
+              onChange={handleChange}
+              placeholder={`Enter your ${field}`}
+              required
+            />
+          </label>
+        ))}
 
-        {otpSent ? (
-          <FormField
-            label="OTP"
-            name="otp"
-            value={otp}
-            onChange={setOtp}
-            placeholder="Enter OTP from SMS"
-            required
-          />
-        ) : null}
-
-        {error ? <p className="alert alert-error">{error}</p> : null}
-        {message ? <p className="alert alert-success">{message}</p> : null}
-
-        <button className="btn btn-primary" type="submit" disabled={loading}>
-          {loading ? 'Please wait…' : otpSent ? 'Verify OTP' : 'Send OTP'}
+        <button className="btn btn-primary" type="submit">
+          Continue
         </button>
       </form>
     </section>

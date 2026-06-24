@@ -1,103 +1,85 @@
-import { CRM2_BASE, getJson, postForm } from './client';
-import type { ApiResponse, EmployeeSession } from '../types';
+import { CRM2_BASE } from './client';
 
-const S3_UPLOAD_URL = `${CRM2_BASE}/tickets/AWSS3_upload/uploadFileToS3_v1`;
-const MAX_IMAGES = 10;
+export const MAX_IMAGES = 10;
 
-export { MAX_IMAGES };
+interface UploadResponse {
+  status: number;
+  message?: string;
+  url?: string;
+  file_url?: string;
+}
 
-export async function uploadImageToDrive(params: {
+export async function uploadImageToS3(params: {
   file: File;
-  ticketId: string;
-  session: EmployeeSession;
-  side: string;
-  type?: string;
-}): Promise<{ success: boolean; message: string; fileName: string }> {
-  const { file, ticketId, session, side, type = 'SERVICE' } = params;
-  const locationPrefix = session.branchCode || 'LOC';
-  const fileName = `${type}_${locationPrefix}${ticketId}_${side}.jpeg`;
-
-  const formData = new FormData();
-  formData.append('bucket_name', 'icare-raf');
-  formData.append('ticket_id', ticketId);
-  formData.append('user_id', String(session.userId));
-  formData.append('type', type);
-  formData.append('side', side);
-  formData.append('file', file, fileName);
-
-  const uploadResponse = await fetch(S3_UPLOAD_URL, {
-    method: 'POST',
-    body: formData,
-  });
-
-  const uploadText = await uploadResponse.text();
-  let uploadResult: ApiResponse = { status: 0 };
-
+  email: string;
+  index: number;
+}): Promise<{ success: boolean; message: string; fileName: string; url?: string }> {
+  const { file, email, index } = params;
+  
+  const timestamp = Date.now();
+  const fileName = `IMG_${email.replace(/[^a-z0-9]/gi, '_')}_${timestamp}_${index}.jpg`;
+  
+  // Create folder path: YYYY/MM/DD/email
+  const date = new Date();
+  const folder = `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}/${email.replace(/[^a-z0-9]/gi, '_')}`;
+  
   try {
-    uploadResult = JSON.parse(uploadText) as ApiResponse;
-  } catch {
-    if (!uploadResponse.ok) {
+    const userId = import.meta.env.VITE_USER_ID || '7';
+    const apiKey = import.meta.env.VITE_API_KEY || 'OkK8oSD2@krCD7=gN2DZ';
+    
+    // Exact Angular implementation - multipart FormData
+    const formData = new FormData();
+    formData.append('X_API_KEY', apiKey);
+    formData.append('user_id', userId);
+    formData.append('bucketName', 'icare-raf');
+    formData.append('fileName', fileName);
+    formData.append('folder', folder);
+    formData.append('file', file, fileName);
+    
+    const response = await fetch(`${CRM2_BASE}/api/cdata/upload_to_s3`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    const responseText = await response.text();
+    let result: UploadResponse;
+
+    try {
+      result = JSON.parse(responseText);
+    } catch {
       return {
         success: false,
-        message: uploadText || 'Upload failed.',
+        message: responseText || 'Upload failed',
         fileName,
       };
     }
-  }
 
-  await postForm<ApiResponse>(`${CRM2_BASE}/api/tickets/gdrive_image`, {
-    file_id: fileName,
-    ticket_id: ticketId,
-    user_id: String(session.userId),
-    X_API_KEY: session.apiKey,
-    side,
-    type,
-  });
+    if (!result.status || !result.url) {
+      return {
+        success: false,
+        message: result.message || 'Upload failed',
+        fileName,
+      };
+    }
 
-  if (uploadResult.status === 0 && uploadText.includes('error')) {
+    return {
+      success: true,
+      message: 'Uploaded to S3',
+      fileName,
+      url: result.url || result.file_url,
+    };
+  } catch (err) {
     return {
       success: false,
-      message: uploadResult.message ?? 'Upload failed.',
+      message: err instanceof Error ? err.message : 'Upload failed',
       fileName,
     };
   }
-
-  return {
-    success: true,
-    message: 'Image uploaded to drive.',
-    fileName,
-  };
 }
 
-export async function fetchTicketImages(params: {
-  ticketId: string;
-  session: EmployeeSession;
-}): Promise<{ side: string; url: string }[]> {
-  const { ticketId, session } = params;
-
-  try {
-    const url = `${CRM2_BASE}/api/tickets/get?user_id=${session.userId}&X_API_KEY=${encodeURIComponent(session.apiKey)}&ticket_id=${ticketId}`;
-    const result = await getJson<ApiResponse & { tickets?: Record<string, unknown>[] }>(url);
-
-    if (result.status !== 1 || !result.tickets?.length) {
-      return [];
-    }
-
-    const ticket = result.tickets[0];
-    const images: { side: string; url: string }[] = [];
-
-    Object.entries(ticket).forEach(([key, value]) => {
-      if (
-        typeof value === 'string' &&
-        (key.toLowerCase().includes('image') || key.toLowerCase().includes('url')) &&
-        (value.startsWith('http') || value.startsWith('//'))
-      ) {
-        images.push({ side: key, url: value });
-      }
-    });
-
-    return images;
-  } catch {
-    return [];
-  }
+export async function fetchImagesByEmail(): Promise<{ fileName: string; url: string }[]> {
+  // For now, we'll rely on local storage of uploaded images
+  // The API doesn't provide a direct way to list files by email
+  // Images are stored in the session
+  return [];
 }

@@ -1,6 +1,9 @@
-const CRM2_BASE =
-  import.meta.env.DEV ? '/api-proxy/crm2' : 'https://api.icareservice.co.in';
-const CRM3_BASE = import.meta.env.DEV ? '/api-proxy/crm3' : 'http://napi.icareservice.co.in';
+const CRM2_BASE = import.meta.env.DEV
+  ? '/api-proxy/crm2'
+  : (import.meta.env.VITE_CRM2_BASE as string);
+const CRM3_BASE = import.meta.env.DEV
+  ? '/api-proxy/crm3'
+  : (import.meta.env.VITE_CRM3_BASE as string);
 
 export { CRM2_BASE, CRM3_BASE };
 

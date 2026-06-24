@@ -1,34 +1,21 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import type {
-  CustomerFormData,
-  EmployeeSession,
-  TokenResult,
-  UploadedImage,
-} from '../types';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
-const SESSION_KEY = 'icare_employee_session';
-const FORM_KEY = 'icare_customer_form';
-const TOKEN_KEY = 'icare_token_result';
+export interface UserProfile {
+  name: string;
+  email: string;
+  phone: string;
+  place: string;
+}
+
+export interface UploadedImage {
+  id: string;
+  fileName: string;
+  previewUrl: string;
+  uploadedAt: string;
+}
+
+const USER_KEY = 'icare_user';
 const IMAGES_KEY = 'icare_uploaded_images';
-
-const emptyForm: CustomerFormData = {
-  phone: '',
-  location_code: '',
-  token_type: '1',
-  customer_id: '',
-  first_name: '',
-  last_name: '',
-  email: '',
-  warranty_status: '',
-  reservation_id: '',
-};
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -40,65 +27,29 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 interface AppContextValue {
-  session: EmployeeSession | null;
-  setSession: (session: EmployeeSession | null) => void;
-  formData: CustomerFormData;
-  setFormData: (data: CustomerFormData) => void;
-  updateFormField: (field: keyof CustomerFormData, value: string) => void;
-  expectedOtp: string;
-  setExpectedOtp: (otp: string) => void;
-  tokenResult: TokenResult | null;
-  setTokenResult: (result: TokenResult | null) => void;
+  user: UserProfile | null;
+  setUser: (user: UserProfile | null) => void;
   uploadedImages: UploadedImage[];
   addUploadedImage: (image: UploadedImage) => void;
-  clearSession: () => void;
+  clearUser: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [session, setSessionState] = useState<EmployeeSession | null>(() =>
-    readStorage<EmployeeSession | null>(SESSION_KEY, null),
-  );
-  const [formData, setFormDataState] = useState<CustomerFormData>(() =>
-    readStorage(FORM_KEY, emptyForm),
-  );
-  const [expectedOtp, setExpectedOtp] = useState('');
-  const [tokenResult, setTokenResultState] = useState<TokenResult | null>(() =>
-    readStorage<TokenResult | null>(TOKEN_KEY, null),
+  const [user, setUserState] = useState<UserProfile | null>(() =>
+    readStorage<UserProfile | null>(USER_KEY, null),
   );
   const [uploadedImages, setUploadedImages] = useState<UploadedImage[]>(() =>
     readStorage(IMAGES_KEY, []),
   );
 
-  const setSession = useCallback((value: EmployeeSession | null) => {
-    setSessionState(value);
+  const setUser = useCallback((value: UserProfile | null) => {
+    setUserState(value);
     if (value) {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(value));
+      localStorage.setItem(USER_KEY, JSON.stringify(value));
     } else {
-      localStorage.removeItem(SESSION_KEY);
-    }
-  }, []);
-
-  const setFormData = useCallback((data: CustomerFormData) => {
-    setFormDataState(data);
-    localStorage.setItem(FORM_KEY, JSON.stringify(data));
-  }, []);
-
-  const updateFormField = useCallback((field: keyof CustomerFormData, value: string) => {
-    setFormDataState((prev) => {
-      const next = { ...prev, [field]: value };
-      localStorage.setItem(FORM_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
-
-  const setTokenResult = useCallback((result: TokenResult | null) => {
-    setTokenResultState(result);
-    if (result) {
-      localStorage.setItem(TOKEN_KEY, JSON.stringify(result));
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
     }
   }, []);
 
@@ -110,45 +61,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const clearSession = useCallback(() => {
-    setSession(null);
-    setExpectedOtp('');
-    setTokenResult(null);
+  const clearUser = useCallback(() => {
+    setUserState(null);
     setUploadedImages([]);
-    localStorage.removeItem(FORM_KEY);
-    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
     localStorage.removeItem(IMAGES_KEY);
-    setFormDataState(emptyForm);
-  }, [setSession, setTokenResult]);
+  }, []);
 
   const value = useMemo(
-    () => ({
-      session,
-      setSession,
-      formData,
-      setFormData,
-      updateFormField,
-      expectedOtp,
-      setExpectedOtp,
-      tokenResult,
-      setTokenResult,
-      uploadedImages,
-      addUploadedImage,
-      clearSession,
-    }),
-    [
-      session,
-      setSession,
-      formData,
-      setFormData,
-      updateFormField,
-      expectedOtp,
-      tokenResult,
-      setTokenResult,
-      uploadedImages,
-      addUploadedImage,
-      clearSession,
-    ],
+    () => ({ user, setUser, uploadedImages, addUploadedImage, clearUser }),
+    [user, setUser, uploadedImages, addUploadedImage, clearUser],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
@@ -156,8 +78,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 export function useAppContext() {
   const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useAppContext must be used within AppProvider');
-  }
+  if (!context) throw new Error('useAppContext must be used within AppProvider');
   return context;
 }

@@ -1,47 +1,20 @@
-import { Link } from 'react-router-dom';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
-import { useEffect, useRef, useState } from 'react';
-import { fetchTicketImages, MAX_IMAGES, uploadImageToDrive } from '../api/images';
+import { useRef, useState } from 'react';
+import { MAX_IMAGES, uploadImageToS3 } from '../api/images';
 import { useAppContext } from '../context/AppContext';
-import type { UploadedImage } from '../types';
-
-const IMAGE_SIDES = [
-  'Image1',
-  'Image2',
-  'Image3',
-  'Image4',
-  'Image5',
-  'Image6',
-  'Image7',
-  'Image8',
-  'Image9',
-  'Image10',
-];
+import type { UploadedImage } from '../context/AppContext';
 
 export function ImagesPage() {
-  const { session, tokenResult, uploadedImages, addUploadedImage } = useAppContext();
-  const [remoteImages, setRemoteImages] = useState<{ side: string; url: string }[]>([]);
+  const { user, uploadedImages, addUploadedImage } = useAppContext();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!session || !tokenResult?.ticketId) {
-      return;
-    }
-
-    fetchTicketImages({ ticketId: tokenResult.ticketId, session }).then(setRemoteImages);
-  }, [session, tokenResult?.ticketId]);
-
-  const remainingSlots = MAX_IMAGES - uploadedImages.length;
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   async function handleFileSelection(files: FileList | null) {
-    if (!files?.length || !session || !tokenResult?.ticketId) {
-      setError('Generate a token before uploading images.');
-      return;
-    }
+    if (!files?.length || !user) return;
 
     if (uploadedImages.length >= MAX_IMAGES) {
       setError(`Maximum ${MAX_IMAGES} images allowed.`);
@@ -53,17 +26,15 @@ export function ImagesPage() {
     setMessage('');
 
     try {
-      const fileArray = Array.from(files).slice(0, remainingSlots);
+      const remaining = MAX_IMAGES - uploadedImages.length;
+      const fileArray = Array.from(files).slice(0, remaining);
 
-      for (let index = 0; index < fileArray.length; index += 1) {
-        const file = fileArray[index];
-        const side = IMAGE_SIDES[uploadedImages.length + index] ?? `Image${uploadedImages.length + index + 1}`;
-
-        const result = await uploadImageToDrive({
-          file,
-          ticketId: tokenResult.ticketId,
-          session,
-          side,
+      for (let i = 0; i < fileArray.length; i++) {
+        const file = fileArray[i];
+        const result = await uploadImageToS3({ 
+          file, 
+          email: user.email, 
+          index: uploadedImages.length + i
         });
 
         if (!result.success) {
@@ -71,36 +42,50 @@ export function ImagesPage() {
           break;
         }
 
-        const previewUrl = URL.createObjectURL(file);
         const uploaded: UploadedImage = {
-          id: `${Date.now()}-${index}`,
-          side,
+          id: `${Date.now()}-${i}`,
           fileName: result.fileName,
-          previewUrl,
+          previewUrl: result.url || URL.createObjectURL(file),
           uploadedAt: new Date().toISOString(),
         };
         addUploadedImage(uploaded);
       }
 
       setMessage('Upload complete.');
-      const refreshed = await fetchTicketImages({
-        ticketId: tokenResult.ticketId,
-        session,
-      });
-      setRemoteImages(refreshed);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setLoading(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function captureFromGallery() {
+    try {
+      const photo = await Camera.getPhoto({
+        quality: 70,
+        allowEditing: false,
+        resultType: CameraResultType.Uri,
+        source: CameraSource.Photos,
+      });
+
+      if (!photo.webPath) return;
+
+      const blob = await fetch(photo.webPath).then((r) => r.blob());
+      const file = new File([blob], `gallery-${Date.now()}.jpeg`, { type: 'image/jpeg' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      await handleFileSelection(dt.files);
+    } catch (err) {
+      if (err instanceof Error && !err.message.includes('User cancelled')) {
+        setError(err.message);
       }
     }
   }
 
   async function captureFromCamera() {
     if (!Capacitor.isNativePlatform()) {
-      fileInputRef.current?.click();
+      cameraInputRef.current?.click();
       return;
     }
 
@@ -109,19 +94,16 @@ export function ImagesPage() {
         quality: 70,
         allowEditing: false,
         resultType: CameraResultType.Uri,
-        source: CameraSource.Prompt,
+        source: CameraSource.Camera,
       });
 
-      if (!photo.webPath) {
-        return;
-      }
+      if (!photo.webPath) return;
 
-      const response = await fetch(photo.webPath);
-      const blob = await response.blob();
+      const blob = await fetch(photo.webPath).then((r) => r.blob());
       const file = new File([blob], `capture-${Date.now()}.jpeg`, { type: 'image/jpeg' });
-      const dataTransfer = new DataTransfer();
-      dataTransfer.items.add(file);
-      await handleFileSelection(dataTransfer.files);
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      await handleFileSelection(dt.files);
     } catch (err) {
       if (err instanceof Error && !err.message.includes('User cancelled')) {
         setError(err.message);
@@ -129,79 +111,64 @@ export function ImagesPage() {
     }
   }
 
-  if (!tokenResult?.ticketId) {
-    return (
-      <section className="card">
-        <header className="card-header">
-          <h1>Images</h1>
-          <p>Complete the customer token flow before uploading images.</p>
-        </header>
-        <Link className="btn btn-primary" to="/customer">
-          Go to Customer Flow
-        </Link>
-      </section>
-    );
-  }
-
   return (
     <section className="card">
       <header className="card-header">
-        <h1>Image Upload</h1>
+        <h1>My Images</h1>
         <p>
-          Ticket ID: <strong>{tokenResult.ticketId}</strong> · Token:{' '}
-          <strong>{tokenResult.token}</strong>
+          {user?.name} · {user?.email} · {user?.place}
         </p>
-        <p className="hint">
-          {uploadedImages.length} / {MAX_IMAGES} images uploaded
-        </p>
+        <p className="hint">{uploadedImages.length} / {MAX_IMAGES} uploaded this session</p>
       </header>
 
-      <div className="button-row">
+      <div className="button-row" style={{ marginTop: '1.5rem' }}>
         <button
           className="btn btn-primary"
+          type="button"
+          onClick={() => Capacitor.isNativePlatform() ? captureFromGallery() : fileInputRef.current?.click()}
+          disabled={loading || uploadedImages.length >= MAX_IMAGES}
+        >
+          📁 Choose from Gallery
+        </button>
+        <button
+          className="btn btn-secondary"
           type="button"
           onClick={captureFromCamera}
           disabled={loading || uploadedImages.length >= MAX_IMAGES}
         >
-          {Capacitor.isNativePlatform() ? 'Camera / Gallery' : 'Choose Images'}
+          📷 Capture Photo
         </button>
+        {/* gallery picker */}
         <input
           ref={fileInputRef}
           type="file"
           accept="image/*"
           multiple
           hidden
-          onChange={(event) => handleFileSelection(event.target.files)}
+          onChange={(e) => handleFileSelection(e.target.files)}
+        />
+        {/* camera capture — opens camera directly on web too */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => handleFileSelection(e.target.files)}
         />
       </div>
 
-      {error ? <p className="alert alert-error">{error}</p> : null}
-      {message ? <p className="alert alert-success">{message}</p> : null}
+      {error ? <p className="alert alert-error" style={{ marginTop: '1rem' }}>{error}</p> : null}
+      {message ? <p className="alert alert-success" style={{ marginTop: '1rem' }}>{message}</p> : null}
 
-      <div className="gallery-section">
-        <h2>Uploaded This Session</h2>
-        {uploadedImages.length === 0 ? (
-          <p className="hint">No images uploaded yet.</p>
-        ) : (
-          <div className="gallery-grid">
-            {uploadedImages.map((image) => (
-              <figure key={image.id} className="gallery-item">
-                <img src={image.previewUrl} alt={image.side} />
-                <figcaption>{image.side}</figcaption>
-              </figure>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {remoteImages.length > 0 ? (
+      {uploadedImages.length > 0 ? (
         <div className="gallery-section">
-          <h2>Ticket Images</h2>
+          <h2>Uploaded Images</h2>
           <div className="gallery-grid">
-            {remoteImages.map((image) => (
-              <figure key={`${image.side}-${image.url}`} className="gallery-item">
-                <img src={image.url} alt={image.side} />
-                <figcaption>{image.side}</figcaption>
+            {uploadedImages.map((img) => (
+              <figure key={img.id} className="gallery-item">
+                <img src={img.previewUrl} alt={img.fileName} />
+                <figcaption>{img.fileName}</figcaption>
               </figure>
             ))}
           </div>
