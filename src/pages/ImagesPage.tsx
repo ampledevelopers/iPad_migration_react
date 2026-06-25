@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { useRef, useState } from 'react';
 import { MAX_IMAGES, uploadImageToS3 } from '../api/images';
 import { useAppContext } from '../context/AppContext';
+import { SignatureCanvas } from '../components/SignatureCanvas';
 import type { UploadedImage } from '../context/AppContext';
 
 export function ImagesPage() {
@@ -10,8 +11,45 @@ export function ImagesPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [showSignature, setShowSignature] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleSignatureSave(blob: Blob) {
+    if (!user) return;
+
+    setShowSignature(false);
+    setLoading(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const file = new File([blob], `signature-${Date.now()}.png`, { type: 'image/png' });
+      const result = await uploadImageToS3({ 
+        file, 
+        email: user.email, 
+        index: uploadedImages.length
+      });
+
+      if (!result.success) {
+        setError(result.message);
+        return;
+      }
+
+      const uploaded: UploadedImage = {
+        id: `${Date.now()}`,
+        fileName: result.fileName,
+        previewUrl: result.url || URL.createObjectURL(file),
+        uploadedAt: new Date().toISOString(),
+      };
+      addUploadedImage(uploaded);
+      setMessage('Signature saved successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleFileSelection(files: FileList | null) {
     if (!files?.length || !user) return;
@@ -138,6 +176,14 @@ export function ImagesPage() {
         >
           📷 Capture Photo
         </button>
+        <button
+          className="btn btn-secondary"
+          type="button"
+          onClick={() => setShowSignature(true)}
+          disabled={loading || uploadedImages.length >= MAX_IMAGES}
+        >
+          ✍️ Add Signature
+        </button>
         {/* gallery picker */}
         <input
           ref={fileInputRef}
@@ -174,6 +220,13 @@ export function ImagesPage() {
           </div>
         </div>
       ) : null}
+
+      {showSignature && (
+        <SignatureCanvas
+          onSave={handleSignatureSave}
+          onCancel={() => setShowSignature(false)}
+        />
+      )}
     </section>
   );
 }
